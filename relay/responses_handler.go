@@ -70,8 +70,24 @@ func ResponsesHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *
 		return types.NewError(fmt.Errorf("invalid api type: %d", info.ApiType), types.ErrorCodeInvalidApiType, types.ErrOptionWithSkipRetry())
 	}
 	adaptor.Init(info)
+	passThroughGlobal := model_setting.GetGlobalSettings().PassThroughRequestEnabled
+	if info.RelayMode == relayconstant.RelayModeResponses &&
+		!passThroughGlobal &&
+		!info.ChannelSetting.PassThroughBodyEnabled {
+		usage, handled, newApiErr := handleResponsesServerTools(c, info, adaptor, request)
+		if handled {
+			if newApiErr != nil {
+				return newApiErr
+			}
+			if usage == nil {
+				usage = &dto.Usage{}
+			}
+			service.PostTextConsumeQuota(c, info, usage, nil)
+			return nil
+		}
+	}
 	var requestBody io.Reader
-	if model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled {
+	if passThroughGlobal || info.ChannelSetting.PassThroughBodyEnabled {
 		storage, err := common.GetBodyStorage(c)
 		if err != nil {
 			return types.NewError(err, types.ErrorCodeReadRequestBodyFailed, types.ErrOptionWithSkipRetry())

@@ -71,3 +71,26 @@ func TestOpenAIResponsesRequestPreserveExplicitZeroValues(t *testing.T) {
 	require.True(t, gjson.GetBytes(encoded, "stream").Exists())
 	require.True(t, gjson.GetBytes(encoded, "top_p").Exists())
 }
+
+func TestToolCallRequestPreservesServerToolFields(t *testing.T) {
+	raw := []byte(`{
+		"type":"newAPI:image_generation",
+		"parameters":{
+			"model":"gpt-image-1",
+			"quality":"high"
+		},
+		"future_field":{"enabled":true}
+	}`)
+
+	var tool ToolCallRequest
+	err := common.Unmarshal(raw, &tool)
+	require.NoError(t, err)
+	require.Equal(t, "newAPI:image_generation", tool.Type)
+	require.JSONEq(t, `"gpt-image-1"`, string(tool.Parameters["model"]))
+	require.Contains(t, tool.Extra, "future_field")
+
+	encoded, err := common.Marshal(tool)
+	require.NoError(t, err)
+	require.Equal(t, "gpt-image-1", gjson.GetBytes(encoded, "parameters.model").String())
+	require.True(t, gjson.GetBytes(encoded, "future_field.enabled").Bool())
+}

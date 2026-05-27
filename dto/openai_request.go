@@ -227,10 +227,12 @@ func (r *GeneralOpenAIRequest) GetSystemRoleName() string {
 const CustomType = "custom"
 
 type ToolCallRequest struct {
-	ID       string          `json:"id,omitempty"`
-	Type     string          `json:"type"`
-	Function FunctionRequest `json:"function,omitempty"`
-	Custom   json.RawMessage `json:"custom,omitempty"`
+	ID         string                     `json:"id,omitempty"`
+	Type       string                     `json:"type"`
+	Function   FunctionRequest            `json:"function,omitempty"`
+	Custom     json.RawMessage            `json:"custom,omitempty"`
+	Parameters map[string]json.RawMessage `json:"parameters,omitempty"`
+	Extra      map[string]json.RawMessage `json:"-"`
 }
 
 type FunctionRequest struct {
@@ -238,6 +240,52 @@ type FunctionRequest struct {
 	Name        string `json:"name"`
 	Parameters  any    `json:"parameters,omitempty"`
 	Arguments   string `json:"arguments,omitempty"`
+}
+
+func (t *ToolCallRequest) UnmarshalJSON(data []byte) error {
+	type Alias ToolCallRequest
+	var raw map[string]json.RawMessage
+	if err := common.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	var alias Alias
+	if err := common.Unmarshal(data, &alias); err != nil {
+		return err
+	}
+	*t = ToolCallRequest(alias)
+	t.Extra = make(map[string]json.RawMessage)
+	for key, value := range raw {
+		switch key {
+		case "id", "type", "function", "custom", "parameters":
+			continue
+		default:
+			t.Extra[key] = value
+		}
+	}
+	if len(t.Extra) == 0 {
+		t.Extra = nil
+	}
+	return nil
+}
+
+func (t ToolCallRequest) MarshalJSON() ([]byte, error) {
+	type Alias ToolCallRequest
+	alias := Alias(t)
+	alias.Extra = nil
+	base, err := common.Marshal(alias)
+	if err != nil {
+		return nil, err
+	}
+	var baseMap map[string]json.RawMessage
+	if err := common.Unmarshal(base, &baseMap); err != nil {
+		return nil, err
+	}
+	for key, value := range t.Extra {
+		if _, exists := baseMap[key]; !exists {
+			baseMap[key] = value
+		}
+	}
+	return common.Marshal(baseMap)
 }
 
 type StreamOptions struct {
@@ -457,14 +505,14 @@ func (m *Message) ParseToolCalls() []ToolCallRequest {
 		return nil
 	}
 	var toolCalls []ToolCallRequest
-	if err := json.Unmarshal(m.ToolCalls, &toolCalls); err == nil {
+	if err := common.Unmarshal(m.ToolCalls, &toolCalls); err == nil {
 		return toolCalls
 	}
 	return toolCalls
 }
 
 func (m *Message) SetToolCalls(toolCalls any) {
-	toolCallsJson, _ := json.Marshal(toolCalls)
+	toolCallsJson, _ := common.Marshal(toolCalls)
 	m.ToolCalls = toolCallsJson
 }
 
